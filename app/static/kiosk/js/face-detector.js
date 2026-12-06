@@ -7,6 +7,7 @@
 const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
 
 let detectionInterval = null;
+let detectionInProgress = false;
 
 async function loadFaceDetectionModels() {
     await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
@@ -48,25 +49,37 @@ async function startFaceDetectionLoop(videoElementId, sampleCanvasId, frameId, s
     const video = document.getElementById(videoElementId);
 
     detectionInterval = setInterval(async () => {
-        const brightness = getAverageBrightness(videoElementId, sampleCanvasId);
-
-        if (brightness < 60) {
-            setFrameStatus(frameId, statusId, captureBtnId, 'bad', 'Too dark - move to better lighting.');
-            return;
-        }
-        if (brightness > 150) {
-            setFrameStatus(frameId, statusId, captureBtnId, 'bad', 'Too bright - reduce glare or backlight.');
+        if (detectionInProgress) {
             return;
         }
 
-        const detections = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions());
+        detectionInProgress = true;
+        try {
+            const brightness = getAverageBrightness(videoElementId, sampleCanvasId);
 
-        if (detections.length === 0) {
-            setFrameStatus(frameId, statusId, captureBtnId, 'bad', 'No face detected - center your face in frame.');
-        } else if (detections.length > 1) {
-            setFrameStatus(frameId, statusId, captureBtnId, 'warning', 'Multiple faces detected - only one person at a time.');
-        } else {
-            setFrameStatus(frameId, statusId, captureBtnId, 'good', 'Face detected clearly - ready to capture.');
+            if (brightness < 60) {
+                setFrameStatus(frameId, statusId, captureBtnId, 'bad', 'Too dark - move to better lighting.');
+                return;
+            }
+            if (brightness > 150) {
+                setFrameStatus(frameId, statusId, captureBtnId, 'bad', 'Too bright - reduce glare or backlight.');
+                return;
+            }
+
+            const detections = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions());
+
+            if (detections.length === 0) {
+                setFrameStatus(frameId, statusId, captureBtnId, 'bad', 'No face detected - center your face in frame.');
+            } else if (detections.length > 1) {
+                setFrameStatus(frameId, statusId, captureBtnId, 'warning', 'Multiple faces detected - only one person at a time.');
+            } else {
+                setFrameStatus(frameId, statusId, captureBtnId, 'good', 'Face detected clearly - ready to capture.');
+            }
+        } catch (error) {
+            console.error('Face detection failed:', error);
+            setFrameStatus(frameId, statusId, captureBtnId, 'bad', 'Face detection failed. Reload this page and try again.');
+        } finally {
+            detectionInProgress = false;
         }
     }, 400); // check about twice a second - fast enough to feel live, cheap enough not to lag
 }
