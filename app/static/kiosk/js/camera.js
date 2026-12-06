@@ -3,11 +3,14 @@
 
 async function startCamera(videoElementId) {
     const video = document.getElementById(videoElementId);
+    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+    video.srcObject = stream;
     try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-        video.srcObject = stream;
-    } catch (err) {
-        console.error("Could not access camera:", err);
+        await video.play();
+    } catch (error) {
+        stream.getTracks().forEach(track => track.stop());
+        video.srcObject = null;
+        throw error;
     }
 }
 
