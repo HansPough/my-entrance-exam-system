@@ -22,9 +22,15 @@
                     {% set st = 'not-timed-in' %}
                     {% set status_label = 'Not yet timed in' %}
                 {% endif %}
-                <tr data-status="{{ st }}"
-                    data-search="{{ applicant.full_name|lower }} {{ applicant.registration_number|lower }} {{ (record.reference_number or '')|lower if record else '' }}">
-                    <td class="cell-name">{{ applicant.full_name }}</td>
+                <tr class="applicant-row" data-status="{{ st }}"
+                    data-reg="{{ applicant.registration_number }}"
+                    data-search="{{ applicant.full_name|lower }} {{ applicant.email|lower }} {{ applicant.contact_number|lower }} {{ applicant.address|lower }} {{ applicant.registration_number|lower }} {{ (record.reference_number or '')|lower if record else '' }}">
+                    <td class="cell-name">
+                        <button type="button" class="row-toggle" aria-expanded="false"
+                                aria-controls="detail-{{ applicant.registration_number }}">
+                            {{ applicant.full_name }}
+                        </button>
+                    </td>
                     <td class="muted">{{ applicant.registration_number }}</td>
                     <td><span class="status-badge status-open">Batch {{ applicant.exam_batch_id }}</span></td>
                     <td class="muted">
@@ -33,6 +39,16 @@
                     <td class="muted">{{ record.reference_number if record else '—' }}</td>
                     <td>
                         <span class="status-badge status-{{ st }}">{{ status_label }}</span>
+                    </td>
+                </tr>
+                <tr class="detail-row" id="detail-{{ applicant.registration_number }}"
+                    data-detail-for="{{ applicant.registration_number }}" hidden>
+                    <td colspan="6">
+                        <dl class="row-details">
+                            <div><dt>Email</dt><dd>{{ applicant.email }}</dd></div>
+                            <div><dt>Contact No.</dt><dd>{{ applicant.contact_number }}</dd></div>
+                            <div><dt>Address</dt><dd>{{ applicant.address }}</dd></div>
+                        </dl>
                     </td>
                 </tr>
                 {% endfor %}

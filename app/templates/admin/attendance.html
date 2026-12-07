@@ -16,7 +16,7 @@
     <div class="toolbar">
         <div class="search-box">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-            <input type="search" id="filter-search" placeholder="Search by name or registration number..." aria-label="Search attendance">
+            <input type="search" id="filter-search" placeholder="Search by name, email, contact, address, or registration number..." aria-label="Search attendance">
         </div>
 
         <!-- Batch filter: reloads the page so the CSV export follows the same batch -->
@@ -59,10 +59,18 @@
         var status = document.getElementById('filter-status');
         var count = document.getElementById('result-count');
 
+        // Which applicants have their contact details expanded, keyed by
+        // registration number so it survives live table refreshes.
+        var expanded = {};
+
+        function detailRowFor(reg) {
+            return document.querySelector('#attendance-table tr.detail-row[data-detail-for="' + reg + '"]');
+        }
+
         // Re-queried on every call so rows swapped in by a live update are included.
         function apply() {
             var table = document.getElementById('attendance-table');
-            var rows = table ? table.querySelectorAll('tbody tr') : [];
+            var rows = table ? table.querySelectorAll('tbody tr.applicant-row') : [];
             var empty = document.getElementById('no-matches');
             var q = search.value.trim().toLowerCase();
             var visible = 0;
@@ -72,6 +80,15 @@
                     (!q || row.dataset.search.indexOf(q) !== -1) &&
                     (!status.value || row.dataset.status === status.value);
                 row.hidden = !show;
+
+                var detail = detailRowFor(row.dataset.reg);
+                if (detail) {
+                    var open = show && !!expanded[row.dataset.reg];
+                    detail.hidden = !open;
+                    var toggle = row.querySelector('.row-toggle');
+                    if (toggle) toggle.setAttribute('aria-expanded', String(open));
+                }
+
                 if (show) visible++;
             });
 
@@ -81,6 +98,16 @@
                 count.textContent = visible + (visible === 1 ? ' applicant' : ' applicants');
             }
         }
+
+        // Clicking an applicant's name reveals their email, contact, and address.
+        document.addEventListener('click', function (e) {
+            var toggle = e.target.closest('.row-toggle');
+            if (!toggle) return;
+            var row = toggle.closest('tr.applicant-row');
+            if (!row) return;
+            expanded[row.dataset.reg] = !expanded[row.dataset.reg];
+            apply();
+        });
 
         search.addEventListener('input', apply);
         status.addEventListener('change', apply);

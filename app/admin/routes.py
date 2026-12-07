@@ -102,6 +102,33 @@ def _read_batch_form(allow_past=False):
     }, None
 
 
+def _duplicate_batch(values, exclude_id=None):
+    """An existing batch with the same date, time window, building, and room.
+
+    Returns the duplicate ExamBatch or None. Different times in the same room
+    are allowed - only identical schedule entries are rejected.
+    """
+    query = ExamBatch.query.filter_by(
+        exam_date=values['exam_date'],
+        start_time=values['start_time'],
+        end_time=values['end_time'],
+        building=values['building'],
+        room=values['room'],
+    )
+    if exclude_id is not None:
+        query = query.filter(ExamBatch.id != exclude_id)
+    return query.first()
+
+
+def _duplicate_message(other):
+    window = (f"{other.start_time.strftime('%H:%M')} - "
+              f"{other.end_time.strftime('%H:%M')}")
+    return (f"Batch #{other.id} already has exactly that schedule "
+            f"({other.building} Room {other.room}, "
+            f"{other.exam_date.strftime('%b %d, %Y')}, {window}). "
+            "Change the time, building, or room.")
+
+
 def _blocked_reason(batch, for_delete=False):
     """Why a batch can't be updated/deleted, or None if it can (2.2).
 
@@ -125,6 +152,11 @@ def batches():
         values, error = _read_batch_form()
         if error:
             flash(error, 'error')
+            return redirect(url_for('admin.batches'))
+
+        conflict = _duplicate_batch(values)
+        if conflict:
+            flash(_duplicate_message(conflict), 'error')
             return redirect(url_for('admin.batches'))
 
         # The batch ID is assigned automatically by the database.
@@ -172,6 +204,11 @@ def edit_batch(batch_id):
     values, error = _read_batch_form(allow_past=True)
     if error:
         flash(error, 'error')
+        return redirect(url_for('admin.batches', edit=batch.id))
+
+    conflict = _duplicate_batch(values, exclude_id=batch.id)
+    if conflict:
+        flash(_duplicate_message(conflict), 'error')
         return redirect(url_for('admin.batches', edit=batch.id))
 
     for field, value in values.items():
@@ -259,7 +296,8 @@ def export_attendance():
 
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(['Full Name', 'Registration Number', 'Batch ID',
+    writer.writerow(['Full Name', 'Email', 'Contact Number', 'Address',
+                     'Registration Number', 'Batch ID',
                      'Time-In Timestamp', 'Reference Number', 'Status'])
     for applicant, record in rows:
         if record:
@@ -271,6 +309,9 @@ def export_attendance():
 
         writer.writerow([
             _csv_safe(applicant.full_name),
+            _csv_safe(applicant.email),
+            _csv_safe(applicant.contact_number),
+            _csv_safe(applicant.address),
             applicant.registration_number,
             applicant.exam_batch_id,
             record.timed_in_at.strftime('%Y-%m-%d %H:%M:%S') if record else '',
