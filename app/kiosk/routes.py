@@ -20,7 +20,6 @@ from app.services import face_service
 from app.utils.validators import is_valid_contact_number, is_valid_email
 
 EARLY_GRACE_MINUTES = 15
-LATE_GRACE_MINUTES = 15
 
 kiosk_bp = Blueprint('kiosk', __name__)
 
@@ -314,13 +313,12 @@ def time_in():
             return redirect(url_for('kiosk.time_in_result'))
 
         # Time In window: from EARLY_GRACE_MINUTES before the batch starts
-        # until LATE_GRACE_MINUTES after it starts - latecomers get a short
-        # grace, but nobody times in late into the exam. Never past the end.
+        # until the batch end time - there is no late cutoff, so anyone whose
+        # batch has not expired yet can still time in.
         batch = match.exam_batch
         start_at = datetime.combine(batch.exam_date, batch.start_time)
         opens_at = start_at - timedelta(minutes=EARLY_GRACE_MINUTES)
-        closes_at = min(datetime.combine(batch.exam_date, batch.end_time),
-                        start_at + timedelta(minutes=LATE_GRACE_MINUTES))
+        closes_at = datetime.combine(batch.exam_date, batch.end_time)
         now = datetime.now()
 
         if now < opens_at:

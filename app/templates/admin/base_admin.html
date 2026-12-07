@@ -11,10 +11,7 @@
 <body>
     <div class="admin-layout">
         <aside class="sidebar">
-            <div class="sidebar-brand">
-                Premier University
-                <small>Entrance Exam System</small>
-            </div>
+            <div class="sidebar-brand">Entrance Exam<br>System</div>
             <nav>
                 <a href="{{ url_for('admin.dashboard') }}"
                     class="{{ 'active' if request.endpoint == 'admin.dashboard' }}">Dashboard</a>
@@ -23,9 +20,18 @@
                 <a href="{{ url_for('admin.attendance') }}"
                     class="{{ 'active' if request.endpoint == 'admin.attendance' }}">View Attendance</a>
             </nav>
-            <div class="sidebar-user">
-                <span class="sidebar-user-name">{{ current_user.full_name or current_user.username }}</span>
-                <span class="sidebar-user-role">Administrator</span>
+            <div class="sidebar-account">
+                <button type="button" class="sidebar-user" id="account-toggle"
+                        aria-expanded="false" aria-controls="account-menu">
+                    <span>
+                        <span class="sidebar-user-name">{{ current_user.full_name or current_user.username }}</span>
+                        <span class="sidebar-user-role">Administrator</span>
+                    </span>
+                </button>
+                <div class="account-menu" id="account-menu" hidden>
+                    <button type="button" class="account-menu-item" id="open-credentials">Credentials</button>
+                    <button type="button" class="account-menu-item" id="open-password">Change Password</button>
+                </div>
             </div>
             <a href="{{ url_for('admin_auth.logout') }}" class="logout">Log Out</a>
         </aside>
@@ -35,6 +41,113 @@
             {% block content %}{% endblock %}
         </main>
     </div>
+
+    <dialog class="modal" id="credentials-modal" aria-labelledby="credentials-title">
+        <h2 id="credentials-title">Account Credentials</h2>
+        <form method="POST" action="{{ url_for('admin_auth.update_credentials') }}">
+            <div class="field">
+                <label for="cred-full_name">Full name</label>
+                <input type="text" id="cred-full_name" name="full_name"
+                       value="{{ current_user.full_name or '' }}" placeholder="e.g. Maria Santos">
+            </div>
+            <div class="field">
+                <label for="cred-username">Username</label>
+                <input type="text" id="cred-username" name="username"
+                       value="{{ current_user.username }}" autocomplete="username" required>
+            </div>
+            <div class="field">
+                <label for="cred-email">Email address</label>
+                <input type="email" id="cred-email" name="email"
+                       value="{{ current_user.email or '' }}" placeholder="you@premieruniversity.edu"
+                       autocomplete="email" required>
+            </div>
+            <div class="cred-list">
+                <div><span>Role</span><strong>Administrator</strong></div>
+                {% if current_user.created_at %}
+                <div><span>Account created</span><strong>{{ current_user.created_at.strftime('%b %d, %Y') }}</strong></div>
+                {% endif %}
+            </div>
+            <div class="form-actions">
+                <button type="button" class="btn-secondary" id="close-credentials">Cancel</button>
+                <button type="submit" class="btn-primary">Save Changes</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog class="modal" id="password-modal" aria-labelledby="password-title">
+        <h2 id="password-title">Change Password</h2>
+        <form method="POST" action="{{ url_for('admin_auth.change_password') }}">
+            <div class="field">
+                <label for="current_password">Current password</label>
+                <input type="password" id="current_password" name="current_password"
+                       autocomplete="current-password" required>
+            </div>
+            <div class="field">
+                <label for="new_password">New password</label>
+                <input type="password" id="new_password" name="new_password"
+                       minlength="8" autocomplete="new-password" required>
+            </div>
+            <div class="field">
+                <label for="confirm_password">Confirm new password</label>
+                <input type="password" id="confirm_password" name="confirm_password"
+                       minlength="8" autocomplete="new-password" required>
+            </div>
+            <div class="form-actions">
+                <button type="button" class="btn-secondary" id="cancel-password">Cancel</button>
+                <button type="submit" class="btn-primary">Save Password</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script>
+    (function () {
+        var toggle = document.getElementById('account-toggle');
+        var menu = document.getElementById('account-menu');
+
+        function closeMenu() {
+            menu.hidden = true;
+            toggle.setAttribute('aria-expanded', 'false');
+        }
+
+        toggle.addEventListener('click', function () {
+            menu.hidden = !menu.hidden;
+            toggle.setAttribute('aria-expanded', String(!menu.hidden));
+        });
+        document.addEventListener('click', function (e) {
+            if (!menu.hidden && !menu.contains(e.target) && e.target !== toggle) closeMenu();
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') closeMenu();
+        });
+
+        var credentialsModal = document.getElementById('credentials-modal');
+        var passwordModal = document.getElementById('password-modal');
+
+        document.getElementById('open-credentials').addEventListener('click', function () {
+            closeMenu();
+            credentialsModal.showModal();
+        });
+        document.getElementById('open-password').addEventListener('click', function () {
+            closeMenu();
+            passwordModal.showModal();
+        });
+
+        document.getElementById('close-credentials').addEventListener('click', function () {
+            credentialsModal.close();
+        });
+        document.getElementById('cancel-password').addEventListener('click', function () {
+            passwordModal.close();
+        });
+        // A half-typed password must not vanish on a stray outside click.
+        // Closing always clears the draft.
+        passwordModal.addEventListener('close', function () {
+            passwordModal.querySelector('form').reset();
+        });
+        credentialsModal.addEventListener('close', function () {
+            credentialsModal.querySelector('form').reset();
+        });
+    })();
+    </script>
     <script src="{{ url_for('static', filename='js/live.js') }}" defer></script>
 </body>
 
