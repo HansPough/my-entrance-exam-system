@@ -4,12 +4,40 @@
 // is on, so the applicant can fix issues BEFORE clicking Capture.
 // The backend still does its own real check after capture.
 
-const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
+const MODEL_URL = window.FACE_API_MODEL_URL || '/static/kiosk/vendor/face-api/model';
 
 let detectionInterval = null;
 let detectionInProgress = false;
 
+function webglAvailable() {
+    try {
+        const canvas = document.createElement('canvas');
+        return !!(canvas.getContext('webgl2') || canvas.getContext('webgl'));
+    } catch (error) {
+        return false;
+    }
+}
+
+async function chooseBackend() {
+    const tf = faceapi.tf || window.tf;
+    if (!tf || typeof tf.setBackend !== 'function') {
+        return;
+    }
+    // Use WebGL when the device has it; otherwise the pure-JS CPU backend.
+    // This deliberately skips the WASM backend, which needs extra .wasm files
+    // that are easy to 404 and were breaking devices without WebGL.
+    const backend = webglAvailable() ? 'webgl' : 'cpu';
+    try {
+        await tf.setBackend(backend);
+        await tf.ready();
+    } catch (error) {
+        await tf.setBackend('cpu');
+        await tf.ready();
+    }
+}
+
 async function loadFaceDetectionModels() {
+    await chooseBackend();
     await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
 }
 
@@ -47,9 +75,10 @@ function setFrameStatus(frameId, statusId, captureBtnId, state, message) {
 
 async function startFaceDetectionLoop(videoElementId, sampleCanvasId, frameId, statusId, captureBtnId) {
     const video = document.getElementById(videoElementId);
+    let frozen = false;
 
     detectionInterval = setInterval(async () => {
-        if (detectionInProgress) {
+        if (detectionInProgress || frozen) {
             return;
         }
 
@@ -73,7 +102,12 @@ async function startFaceDetectionLoop(videoElementId, sampleCanvasId, frameId, s
             } else if (detections.length > 1) {
                 setFrameStatus(frameId, statusId, captureBtnId, 'warning', 'Multiple faces detected - only one person at a time.');
             } else {
-                setFrameStatus(frameId, statusId, captureBtnId, 'good', 'Face detected clearly - ready to capture.');
+                // Good frame: lock it. Pausing the video freezes the preview,
+                // and stopping the loop saves CPU on devices without WebGL.
+                frozen = true;
+                video.pause();
+                stopFaceDetectionLoop();
+                setFrameStatus(frameId, statusId, captureBtnId, 'good', 'Face locked - ready to capture.');
             }
         } catch (error) {
             console.error('Face detection failed:', error);
