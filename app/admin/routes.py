@@ -23,30 +23,36 @@ admin_bp = Blueprint('admin', __name__)
 # DASHBOARD
 # ==========================================================================
 
+def _all_batches():
+    return (ExamBatch.query
+            .order_by(ExamBatch.exam_date, ExamBatch.start_time).all())
+
+
+def _dashboard_context():
+    # Overall numbers, not just today's: the kiosk is used across many batches.
+    all_batches = _all_batches()
+    return dict(
+        registrations_total=Applicant.query.count(),
+        time_ins_total=Attendance.query.count(),
+        batches_total=len(all_batches),
+        upcoming_batches=[b for b in all_batches if not b.has_ended][:5],
+        recent_attendance=(Attendance.query
+                           .order_by(Attendance.timed_in_at.desc())
+                           .limit(6).all()),
+    )
+
+
 @admin_bp.route('/dashboard')
 @login_required
 def dashboard():
-    # Overall numbers, not just today's: the kiosk is used across many batches.
-    registrations_total = Applicant.query.count()
-    time_ins_total = Attendance.query.count()
-    batches_total = ExamBatch.query.count()
+    return render_template('admin/dashboard.html', **_dashboard_context())
 
-    all_batches = (ExamBatch.query
-                   .order_by(ExamBatch.exam_date, ExamBatch.start_time).all())
-    upcoming_batches = [b for b in all_batches if not b.has_ended][:5]
 
-    recent_attendance = (Attendance.query
-                         .order_by(Attendance.timed_in_at.desc())
-                         .limit(6).all())
-
-    return render_template(
-        'admin/dashboard.html',
-        registrations_total=registrations_total,
-        time_ins_total=time_ins_total,
-        batches_total=batches_total,
-        upcoming_batches=upcoming_batches,
-        recent_attendance=recent_attendance,
-    )
+@admin_bp.route('/live/dashboard')
+@login_required
+def live_dashboard():
+    """Fragment the dashboard re-fetches to refresh itself without a reload."""
+    return render_template('admin/_dashboard_live.html', **_dashboard_context())
 
 
 # ==========================================================================
@@ -96,6 +102,33 @@ def _read_batch_form(allow_past=False):
     }, None
 
 
+def _duplicate_batch(values, exclude_id=None):
+    """An existing batch with the same date, time window, building, and room.
+
+    Returns the duplicate ExamBatch or None. Different times in the same room
+    are allowed - only identical schedule entries are rejected.
+    """
+    query = ExamBatch.query.filter_by(
+        exam_date=values['exam_date'],
+        start_time=values['start_time'],
+        end_time=values['end_time'],
+        building=values['building'],
+        room=values['room'],
+    )
+    if exclude_id is not None:
+        query = query.filter(ExamBatch.id != exclude_id)
+    return query.first()
+
+
+def _duplicate_message(other):
+    window = (f"{other.start_time.strftime('%H:%M')} - "
+              f"{other.end_time.strftime('%H:%M')}")
+    return (f"Batch #{other.id} already has exactly that schedule "
+            f"({other.building} Room {other.room}, "
+            f"{other.exam_date.strftime('%b %d, %Y')}, {window}). "
+            "Change the time, building, or room.")
+
+
 def _blocked_reason(batch, for_delete=False):
     """Why a batch can't be updated/deleted, or None if it can (2.2).
 
@@ -121,14 +154,18 @@ def batches():
             flash(error, 'error')
             return redirect(url_for('admin.batches'))
 
+        conflict = _duplicate_batch(values)
+        if conflict:
+            flash(_duplicate_message(conflict), 'error')
+            return redirect(url_for('admin.batches'))
+
         # The batch ID is assigned automatically by the database.
         db.session.add(ExamBatch(created_by=current_user.id, **values))
         db.session.commit()
         flash("Batch created.", 'success')
         return redirect(url_for('admin.batches'))
 
-    all_batches = (ExamBatch.query
-                   .order_by(ExamBatch.exam_date, ExamBatch.start_time).all())
+    all_batches = _all_batches()
 
     # ?edit=<id> opens that batch in the edit dialog (same pattern as Create).
     editing = None
@@ -147,6 +184,13 @@ def batches():
     return render_template('admin/batches.html', batches=all_batches, editing=editing)
 
 
+@admin_bp.route('/live/batches')
+@login_required
+def live_batches():
+    """Fragment the schedule table re-fetches to refresh itself without a reload."""
+    return render_template('admin/_batches_table.html', batches=_all_batches())
+
+
 @admin_bp.route('/batches/<int:batch_id>/edit', methods=['POST'])
 @login_required
 def edit_batch(batch_id):
@@ -160,6 +204,11 @@ def edit_batch(batch_id):
     values, error = _read_batch_form(allow_past=True)
     if error:
         flash(error, 'error')
+        return redirect(url_for('admin.batches', edit=batch.id))
+
+    conflict = _duplicate_batch(values, exclude_id=batch.id)
+    if conflict:
+        flash(_duplicate_message(conflict), 'error')
         return redirect(url_for('admin.batches', edit=batch.id))
 
     for field, value in values.items():
@@ -211,14 +260,24 @@ def _attendance_rows(batch_id):
 def attendance():
     batch_filter = request.args.get('batch_id', type=int)
     rows = _attendance_rows(batch_filter)
-    all_batches = (ExamBatch.query
-                   .order_by(ExamBatch.exam_date, ExamBatch.start_time).all())
 
     # The template shows a "No records" message when `rows` is empty.
     return render_template(
         'admin/attendance.html',
         rows=rows,
-        batches=all_batches,
+        batches=_all_batches(),
+        batch_filter=batch_filter,
+    )
+
+
+@admin_bp.route('/live/attendance')
+@login_required
+def live_attendance():
+    """Fragment the attendance table re-fetches to refresh itself without a reload."""
+    batch_filter = request.args.get('batch_id', type=int)
+    return render_template(
+        'admin/_attendance_table.html',
+        rows=_attendance_rows(batch_filter),
         batch_filter=batch_filter,
     )
 
@@ -237,7 +296,8 @@ def export_attendance():
 
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(['Full Name', 'Registration Number', 'Batch ID',
+    writer.writerow(['Full Name', 'Email', 'Contact Number', 'Address',
+                     'Registration Number', 'Batch ID',
                      'Time-In Timestamp', 'Reference Number', 'Status'])
     for applicant, record in rows:
         if record:
@@ -249,6 +309,9 @@ def export_attendance():
 
         writer.writerow([
             _csv_safe(applicant.full_name),
+            _csv_safe(applicant.email),
+            _csv_safe(applicant.contact_number),
+            _csv_safe(applicant.address),
             applicant.registration_number,
             applicant.exam_batch_id,
             record.timed_in_at.strftime('%Y-%m-%d %H:%M:%S') if record else '',

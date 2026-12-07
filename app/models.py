@@ -21,6 +21,9 @@ class Admin(db.Model, UserMixin):
 
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False)
+    # Used by "Forgot password" to find the account. Nullable so accounts
+    # created before this column existed keep working until they set it.
+    email = db.Column(db.String(150), unique=True, nullable=True)
     password_hash = db.Column(db.String(255), nullable=False)  # salted hash, never plain text
     full_name = db.Column(db.String(150), nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -77,7 +80,9 @@ class ExamBatch(db.Model):
 
     @property
     def is_open(self):
-        """Shown at registration: not full and not already over (1.1 Step 7)."""
+        """Selectable at registration: not full and not yet over (1.1 Step 7).
+        A batch that has started stays selectable so latecomers can still
+        register while it is ongoing; only ended batches drop off the list."""
         return not self.is_full and not self.has_ended
 
     @property
